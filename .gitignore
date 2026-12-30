@@ -1,0 +1,17 @@
+# Python 缓存与虚拟环境
+__pycache__/
+*.py[cod]
+.venv*/
+venv/
+
+# 打包临时目录（exe 通过 GitHub Releases 分发）
+build/
+dist/
+release/
+*.spec
+
+# 本地运行时数据（保护隐私，绝不提交 Cookie 或历史记录）
+data/
+*.part
+*.p[0-9]*
+*.log
