@@ -352,7 +352,7 @@ class DouyinDownloaderApp:
         return int(round(val * self._dpi))
 
     def _setup_window(self) -> None:
-        self.root.title("抖音下载")
+        self.root.title("ddown")
         self.root.configure(bg=BG_WINDOW)
         self.root.resizable(False, False)
 
@@ -387,7 +387,7 @@ class DouyinDownloaderApp:
 
         tk.Label(
             title_box,
-            text="抖音下载",
+            text="ddown",
             font=(FONT_FAMILY, 20, "bold"),
             fg=TEXT_PRIMARY,
             bg=BG_WINDOW,
