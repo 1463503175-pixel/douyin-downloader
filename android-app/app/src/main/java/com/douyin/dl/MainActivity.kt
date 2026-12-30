@@ -76,7 +76,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.btn_paste).setOnClickListener { pasteFromClipboard(true) }
         findViewById<TextView>(R.id.btn_clear_input).setOnClickListener {
             etUrl.setText("")
-            tvStatus.text = ""
+            showStatus("", "#6E6E73")
         }
         findViewById<TextView>(R.id.btn_clear_history).setOnClickListener {
             tasks.removeAll { it.status != "downloading" }
@@ -105,6 +105,17 @@ class MainActivity : AppCompatActivity() {
         window.decorView.postDelayed({ pasteFromClipboard(false) }, 180)
     }
 
+    private fun showStatus(msg: String, colorHex: String = "#1D1D1F") {
+        if (msg.isBlank()) {
+            tvStatus.text = ""
+            tvStatus.visibility = View.GONE
+        } else {
+            tvStatus.setTextColor(Color.parseColor(colorHex))
+            tvStatus.text = msg
+            tvStatus.visibility = View.VISIBLE
+        }
+    }
+
     private fun handleShareIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             val shared = intent.getStringExtra(Intent.EXTRA_TEXT)
@@ -112,7 +123,7 @@ class MainActivity : AppCompatActivity() {
             if (url != null) {
                 etUrl.setText(url)
                 etUrl.setSelection(url.length)
-                tvStatus.text = "已接收分享链接，请点击「下载」确认开始"
+                showStatus("已接收分享链接，点「下载」确认")
             }
         }
     }
@@ -122,7 +133,7 @@ class MainActivity : AppCompatActivity() {
         val clip = cm.primaryClip
         val raw = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(this).toString() else ""
         if (raw.isBlank()) {
-            if (manual) tvStatus.text = "剪贴板为空"
+            if (manual) showStatus("剪贴板为空", "#6E6E73")
             return
         }
         if (!manual && raw == lastClipSeen) return
@@ -131,10 +142,10 @@ class MainActivity : AppCompatActivity() {
             lastClipSeen = raw
             etUrl.setText(url)
             etUrl.setSelection(url.length)
-            tvStatus.text = "已从剪贴板填入链接，请点击「下载」确认开始"
+            showStatus("已填入剪贴板链接，点「下载」确认")
         } else if (manual) {
             etUrl.setText(raw)
-            tvStatus.text = "未识别到抖音链接"
+            showStatus("未识别到抖音链接", "#D70015")
         }
     }
 
@@ -142,13 +153,11 @@ class MainActivity : AppCompatActivity() {
         val raw = etUrl.text.toString().trim()
         val url = DouyinEngine.extractFirstUrl(raw)
         if (url == null) {
-            tvStatus.setTextColor(Color.parseColor("#D70015"))
-            tvStatus.text = "请先填入有效的抖音分享链接"
+            showStatus("请填入有效的抖音链接", "#D70015")
             return
         }
         etUrl.setText("")
-        tvStatus.setTextColor(Color.parseColor("#0071E3"))
-        tvStatus.text = ""
+        showStatus("")
         startDownload(url)
     }
 
@@ -193,11 +202,10 @@ class MainActivity : AppCompatActivity() {
                 saveHistory()
                 refreshHeader()
                 if (res.success) {
-                    tvStatus.setTextColor(Color.parseColor("#248A3D"))
-                    tvStatus.text = "下载完成：${res.title}"
+                    // 完成态列表首行已经清晰展示，不再重复打印两行绿色长句
+                    showStatus("")
                 } else {
-                    tvStatus.setTextColor(Color.parseColor("#D70015"))
-                    tvStatus.text = res.message
+                    showStatus(res.message, "#D70015")
                 }
             }
         }
@@ -307,6 +315,7 @@ class TaskAdapter(
 
         when (item.status) {
             "downloading" -> {
+                holder.badge.visibility = View.VISIBLE
                 holder.badge.text = if (item.percent > 0) "${item.percent}%" else "解析中"
                 holder.badge.setTextColor(Color.parseColor("#0071E3"))
                 holder.badge.setBackgroundResource(R.drawable.bg_badge_blue)
@@ -316,6 +325,7 @@ class TaskAdapter(
                 holder.btnAction.visibility = View.GONE
             }
             "error" -> {
+                holder.badge.visibility = View.VISIBLE
                 holder.badge.text = "失败"
                 holder.badge.setTextColor(Color.parseColor("#D70015"))
                 holder.badge.setBackgroundResource(R.drawable.bg_badge_red)
@@ -326,9 +336,8 @@ class TaskAdapter(
                 holder.btnAction.setOnClickListener { onRetry(item) }
             }
             else -> {
-                holder.badge.text = "✓"
-                holder.badge.setTextColor(Color.parseColor("#8E8E93"))
-                holder.badge.background = null
+                // 完成项不占左列，让标题占满整行宽
+                holder.badge.visibility = View.GONE
                 holder.pb.visibility = View.GONE
                 holder.btnLoc.visibility = View.VISIBLE
                 holder.btnLoc.setOnClickListener { onLocation(item) }
