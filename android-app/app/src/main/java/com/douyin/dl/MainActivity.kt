@@ -3,6 +3,7 @@ package com.douyin.dl
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -11,10 +12,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -36,7 +41,8 @@ data class TaskItem(
     var percent: Int,
     var message: String,
     var time: String,
-    var uriString: String? = null
+    var uriString: String? = null,
+    var coverPath: String? = null
 )
 
 class MainActivity : AppCompatActivity() {
@@ -51,9 +57,27 @@ class MainActivity : AppCompatActivity() {
     private lateinit var adapter: TaskAdapter
     private var lastClipSeen: String = ""
 
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
+        // 彻底修复 Android 15 两侧贴边：系统栏 inset 叠加固定 18dp 左右留白
+        val root = findViewById<View>(R.id.root_container)
+        val baseH = dp(18)
+        val baseTop = dp(14)
+        val baseBottom = dp(12)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(
+                bars.left + baseH,
+                bars.top + baseTop,
+                bars.right + baseH,
+                bars.bottom + baseBottom
+            )
+            insets
+        }
 
         etUrl = findViewById(R.id.et_url)
         tvStatus = findViewById(R.id.tv_status)
@@ -76,7 +100,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.btn_paste).setOnClickListener { pasteFromClipboard(true) }
         findViewById<TextView>(R.id.btn_clear_input).setOnClickListener {
             etUrl.setText("")
-            showStatus("", "#6E6E73")
+            showStatus("")
         }
         findViewById<TextView>(R.id.btn_clear_history).setOnClickListener {
             tasks.removeAll { it.status != "downloading" }
@@ -101,19 +125,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // 自动检测剪贴板，但仅填入输入框等待用户点击「下载」确认，绝不自动开下
+        // 自动检测剪贴板，仅填入输入框等待点击「下载」确认，绝不自动开下
         window.decorView.postDelayed({ pasteFromClipboard(false) }, 180)
     }
 
-    private fun showStatus(msg: String, colorHex: String = "#1D1D1F") {
-        if (msg.isBlank()) {
-            tvStatus.text = ""
-            tvStatus.visibility = View.GONE
-        } else {
-            tvStatus.setTextColor(Color.parseColor(colorHex))
-            tvStatus.text = msg
-            tvStatus.visibility = View.VISIBLE
-        }
+    private fun showStatus(msg: String, colorHex: String = "#141518") {
+        tvStatus.setTextColor(Color.parseColor(colorHex))
+        tvStatus.text = msg
     }
 
     private fun handleShareIntent(intent: Intent?) {
@@ -123,7 +141,7 @@ class MainActivity : AppCompatActivity() {
             if (url != null) {
                 etUrl.setText(url)
                 etUrl.setSelection(url.length)
-                showStatus("已接收分享链接，点「下载」确认")
+                showStatus("已填入分享链接，点「下载」确认")
             }
         }
     }
@@ -133,7 +151,7 @@ class MainActivity : AppCompatActivity() {
         val clip = cm.primaryClip
         val raw = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(this).toString() else ""
         if (raw.isBlank()) {
-            if (manual) showStatus("剪贴板为空", "#6E6E73")
+            if (manual) showStatus("剪贴板为空", "#6B7280")
             return
         }
         if (!manual && raw == lastClipSeen) return
@@ -142,10 +160,10 @@ class MainActivity : AppCompatActivity() {
             lastClipSeen = raw
             etUrl.setText(url)
             etUrl.setSelection(url.length)
-            showStatus("已填入剪贴板链接，点「下载」确认")
+            showStatus("已填入链接，点「下载」确认")
         } else if (manual) {
             etUrl.setText(raw)
-            showStatus("未识别到抖音链接", "#D70015")
+            showStatus("未识别到链接", "#C81E1E")
         }
     }
 
@@ -153,7 +171,7 @@ class MainActivity : AppCompatActivity() {
         val raw = etUrl.text.toString().trim()
         val url = DouyinEngine.extractFirstUrl(raw)
         if (url == null) {
-            showStatus("请填入有效的抖音链接", "#D70015")
+            showStatus("请填入有效链接", "#C81E1E")
             return
         }
         etUrl.setText("")
@@ -169,7 +187,7 @@ class MainActivity : AppCompatActivity() {
             title = url,
             status = "downloading",
             percent = 0,
-            message = "正在解析无水印地址…",
+            message = "正在解析…",
             time = now
         )
         tasks.add(0, item)
@@ -179,13 +197,14 @@ class MainActivity : AppCompatActivity() {
 
         scope.launch {
             val res = withContext(Dispatchers.IO) {
-                DouyinEngine.download(applicationContext, url) { pct, title, msg ->
+                DouyinEngine.download(applicationContext, url) { pct, title, msg, coverPath ->
                     runOnUiThread {
                         val idx = tasks.indexOfFirst { it.id == item.id }
                         if (idx >= 0 && tasks[idx].status == "downloading") {
                             tasks[idx].percent = pct
                             tasks[idx].title = title
                             tasks[idx].message = msg
+                            if (coverPath != null) tasks[idx].coverPath = coverPath
                             adapter.notifyItemChanged(idx, "progress")
                         }
                     }
@@ -198,15 +217,11 @@ class MainActivity : AppCompatActivity() {
                 tasks[idx].title = res.title
                 tasks[idx].message = res.message
                 tasks[idx].uriString = res.uriString
+                if (res.coverPath != null) tasks[idx].coverPath = res.coverPath
                 adapter.notifyItemChanged(idx)
                 saveHistory()
                 refreshHeader()
-                if (res.success) {
-                    // 完成态列表首行已经清晰展示，不再重复打印两行绿色长句
-                    showStatus("")
-                } else {
-                    showStatus(res.message, "#D70015")
-                }
+                showStatus(if (res.success) "" else res.message, "#C81E1E")
             }
         }
     }
@@ -219,13 +234,12 @@ class MainActivity : AppCompatActivity() {
         try {
             val uri = Uri.parse(uriStr)
             val mime = if (uriStr.endsWith(".jpeg", true) || uriStr.endsWith(".jpg", true)) "image/*" else "video/*"
-            val intent = Intent(Intent.ACTION_VIEW).apply {
+            startActivity(Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, mime)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            startActivity(intent)
+            })
         } catch (_: Exception) {
-            Toast.makeText(this, "没有找到可打开该文件的应用", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "没有可打开该文件的应用", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -233,12 +247,12 @@ class MainActivity : AppCompatActivity() {
         try {
             startActivity(Intent("android.intent.action.VIEW_DOWNLOADS"))
         } catch (_: Exception) {
-            Toast.makeText(this, "请前往系统文件管理 → Download/Douyin 查看", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "请前往 Download/Douyin 查看", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun refreshHeader() {
-        tvHistoryTitle.text = if (tasks.isEmpty()) "最近记录" else "最近记录（${tasks.size}）"
+        tvHistoryTitle.text = if (tasks.isEmpty()) "最近记录" else "最近记录 · ${tasks.size}"
         tvEmpty.visibility = if (tasks.isEmpty()) View.VISIBLE else View.GONE
         rvHistory.visibility = if (tasks.isEmpty()) View.GONE else View.VISIBLE
     }
@@ -246,16 +260,17 @@ class MainActivity : AppCompatActivity() {
     private fun saveHistory() {
         val arr = JSONArray()
         tasks.take(50).forEach {
-            val o = JSONObject()
-            o.put("id", it.id)
-            o.put("url", it.url)
-            o.put("title", it.title)
-            o.put("status", it.status)
-            o.put("percent", it.percent)
-            o.put("message", it.message)
-            o.put("time", it.time)
-            o.put("uriString", it.uriString ?: "")
-            arr.put(o)
+            arr.put(JSONObject().apply {
+                put("id", it.id)
+                put("url", it.url)
+                put("title", it.title)
+                put("status", it.status)
+                put("percent", it.percent)
+                put("message", it.message)
+                put("time", it.time)
+                put("uriString", it.uriString ?: "")
+                put("coverPath", it.coverPath ?: "")
+            })
         }
         getSharedPreferences("douyin_dl", Context.MODE_PRIVATE).edit().putString("history", arr.toString()).apply()
     }
@@ -276,7 +291,8 @@ class MainActivity : AppCompatActivity() {
                         percent = o.optInt("percent", 0),
                         message = o.optString("message"),
                         time = o.optString("time"),
-                        uriString = o.optString("uriString").takeIf { it.isNotBlank() }
+                        uriString = o.optString("uriString").takeIf { it.isNotBlank() },
+                        coverPath = o.optString("coverPath").takeIf { it.isNotBlank() }
                     )
                 )
             }
@@ -293,7 +309,8 @@ class TaskAdapter(
 ) : RecyclerView.Adapter<TaskAdapter.VH>() {
 
     class VH(v: View) : RecyclerView.ViewHolder(v) {
-        val badge: TextView = v.findViewById(R.id.tv_badge)
+        val ivThumb: ImageView = v.findViewById(R.id.iv_thumb)
+        val tvOverlay: TextView = v.findViewById(R.id.tv_thumb_overlay)
         val title: TextView = v.findViewById(R.id.tv_title)
         val pb: ProgressBar = v.findViewById(R.id.pb_download)
         val msg: TextView = v.findViewById(R.id.tv_message)
@@ -308,27 +325,48 @@ class TaskAdapter(
 
     override fun getItemCount(): Int = items.size
 
+    private fun bindCover(holder: VH, item: TaskItem) {
+        val cp = item.coverPath
+        if (!cp.isNullOrBlank() && File(cp).exists()) {
+            val bmp = BitmapFactory.decodeFile(cp)
+            if (bmp != null) {
+                holder.ivThumb.setImageBitmap(bmp)
+                holder.ivThumb.setBackgroundResource(R.drawable.bg_thumb)
+                return
+            }
+        }
+        holder.ivThumb.setImageDrawable(null)
+    }
+
     override fun onBindViewHolder(holder: VH, position: Int) {
         val item = items[position]
         holder.title.text = item.title
-        holder.msg.text = "${item.time}  ·  ${item.message}"
+        holder.msg.text = item.message
+        bindCover(holder, item)
 
         when (item.status) {
             "downloading" -> {
-                holder.badge.visibility = View.VISIBLE
-                holder.badge.text = if (item.percent > 0) "${item.percent}%" else "解析中"
-                holder.badge.setTextColor(Color.parseColor("#0071E3"))
-                holder.badge.setBackgroundResource(R.drawable.bg_badge_blue)
+                holder.tvOverlay.text = if (item.percent > 0) "${item.percent}%" else "解析"
+                holder.tvOverlay.setTextColor(Color.parseColor("#0071E3"))
+                holder.tvOverlay.textSize = 11.5f
+                if (item.coverPath.isNullOrBlank()) {
+                    holder.ivThumb.setBackgroundResource(R.drawable.bg_thumb_dl)
+                    holder.tvOverlay.setBackgroundColor(Color.TRANSPARENT)
+                } else {
+                    holder.tvOverlay.setTextColor(Color.WHITE)
+                    holder.tvOverlay.setBackgroundColor(Color.parseColor("#66000000"))
+                }
                 holder.pb.visibility = View.VISIBLE
                 holder.pb.progress = item.percent
                 holder.btnLoc.visibility = View.GONE
                 holder.btnAction.visibility = View.GONE
             }
             "error" -> {
-                holder.badge.visibility = View.VISIBLE
-                holder.badge.text = "失败"
-                holder.badge.setTextColor(Color.parseColor("#D70015"))
-                holder.badge.setBackgroundResource(R.drawable.bg_badge_red)
+                holder.ivThumb.setBackgroundResource(R.drawable.bg_thumb_err)
+                holder.tvOverlay.text = "失败"
+                holder.tvOverlay.textSize = 11f
+                holder.tvOverlay.setTextColor(Color.parseColor("#C81E1E"))
+                holder.tvOverlay.setBackgroundColor(Color.TRANSPARENT)
                 holder.pb.visibility = View.GONE
                 holder.btnLoc.visibility = View.GONE
                 holder.btnAction.visibility = View.VISIBLE
@@ -336,8 +374,16 @@ class TaskAdapter(
                 holder.btnAction.setOnClickListener { onRetry(item) }
             }
             else -> {
-                // 完成项不占左列，让标题占满整行宽
-                holder.badge.visibility = View.GONE
+                if (item.coverPath.isNullOrBlank()) {
+                    holder.ivThumb.setBackgroundResource(R.drawable.bg_thumb)
+                    holder.tvOverlay.text = "▶"
+                    holder.tvOverlay.textSize = 14f
+                    holder.tvOverlay.setTextColor(Color.parseColor("#E6FFFFFF"))
+                    holder.tvOverlay.setBackgroundColor(Color.TRANSPARENT)
+                } else {
+                    holder.tvOverlay.text = ""
+                    holder.tvOverlay.setBackgroundColor(Color.TRANSPARENT)
+                }
                 holder.pb.visibility = View.GONE
                 holder.btnLoc.visibility = View.VISIBLE
                 holder.btnLoc.setOnClickListener { onLocation(item) }
@@ -350,11 +396,16 @@ class TaskAdapter(
 
     override fun onBindViewHolder(holder: VH, position: Int, payloads: MutableList<Any>) {
         if (payloads.contains("progress")) {
-            val it = items[position]
-            holder.badge.text = if (it.percent > 0) "${it.percent}%" else "解析中"
-            holder.title.text = it.title
-            holder.msg.text = "${it.time}  ·  ${it.message}"
-            holder.pb.progress = it.percent
+            val item = items[position]
+            bindCover(holder, item)
+            holder.tvOverlay.text = if (item.percent > 0) "${item.percent}%" else "解析"
+            if (!item.coverPath.isNullOrBlank()) {
+                holder.tvOverlay.setTextColor(Color.WHITE)
+                holder.tvOverlay.setBackgroundColor(Color.parseColor("#66000000"))
+            }
+            holder.title.text = item.title
+            holder.msg.text = item.message
+            holder.pb.progress = item.percent
         } else {
             super.onBindViewHolder(holder, position, payloads)
         }
