@@ -319,6 +319,7 @@ class DouyinDownloaderApp:
         self._is_downloading = False
         self._settings_win: Optional[tk.Toplevel] = None
         self._log_lines: list[str] = []
+        self._active_widgets: dict[str, dict] = {}
 
         self._setup_window()
         self._build_ui()
@@ -695,28 +696,51 @@ class DouyinDownloaderApp:
             self._enqueue_download(url)
 
     def _enqueue_download(self, url: str) -> None:
+        item_id = f"{time.time():.6f}"
         item = {
-            "id": f"{time.time():.6f}",
+            "id": item_id,
             "url": url,
             "title": url,
             "status": "downloading",
-            "message": "正在调用 f2 解析无水印地址…",
+            "percent": 0.0,
+            "message": "正在解析无水印地址…",
             "files": [],
             "time": datetime.now().strftime("%H:%M:%S"),
         }
         self.history.insert(0, item)
         self._render_history()
 
+        def on_progress(pct: float, done: int, total: int, spd: float, display_title: str) -> None:
+            def apply() -> None:
+                if item.get("status") != "downloading":
+                    return
+                item["percent"] = pct
+                if display_title:
+                    item["title"] = display_title
+                if total > 0 and spd > 0:
+                    msg = f"{done/1048576:.1f} / {total/1048576:.1f} MB · {spd:.2f} MB/s"
+                elif total > 0 and spd == 0:
+                    msg = f"正在保存 {done}/{total}" if total < 200 else f"0.0 / {total/1048576:.1f} MB"
+                else:
+                    msg = f"已下载 {done/1048576:.1f} MB"
+                item["message"] = msg
+                self._update_active_row(item)
+
+            self._post_ui(apply)
+
         def worker() -> None:
             result: DownloadResult = download_douyin_url(
                 url,
                 self.cfg,
                 log_cb=lambda line: self._post_ui(lambda l=line: self._append_log(l)),
+                progress_cb=on_progress,
             )
 
             def finish() -> None:
+                self._active_widgets.pop(item_id, None)
                 if result.success:
                     item["status"] = "done"
+                    item["percent"] = 100.0
                     item["files"] = result.files
                     item["title"] = Path(result.files[0]).name if result.files else url
                     item["message"] = result.message
@@ -732,6 +756,35 @@ class DouyinDownloaderApp:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _update_active_row(self, item: dict) -> None:
+        widgets = self._active_widgets.get(item.get("id", ""))
+        if not widgets:
+            return
+        try:
+            pct = float(item.get("percent") or 0.0)
+            badge = widgets["badge"]
+            if pct > 0:
+                badge.configure(text=f"{int(round(pct))}%")
+            else:
+                badge.configure(text="解析中")
+            title_lbl = widgets["title"]
+            t = str(item.get("title") or item.get("url") or "")
+            if len(t) > 54:
+                t = t[:52] + "…"
+            title_lbl.configure(text=t)
+            msg_lbl = widgets["msg"]
+            msg_lbl.configure(text=f"{item.get('time', '')}  ·  {item.get('message', '')}")
+            bar = widgets.get("bar")
+            fill_id = widgets.get("fill_id")
+            if bar is not None and fill_id is not None:
+                bw = int(bar.winfo_width())
+                if bw <= 1:
+                    bw = self._px(480)
+                bh = int(bar.winfo_height()) or self._px(4)
+                bar.coords(fill_id, 0, 0, max(0, int(bw * min(100.0, pct) / 100.0)), bh)
+        except Exception:
+            pass
+
     # ------------------------------------------------------------------
     # 任务列表渲染
     # ------------------------------------------------------------------
@@ -741,6 +794,7 @@ class DouyinDownloaderApp:
         self._render_history()
 
     def _render_history(self) -> None:
+        self._active_widgets.clear()
         for child in self._list_inner.winfo_children():
             child.destroy()
 
@@ -773,17 +827,20 @@ class DouyinDownloaderApp:
         row.pack(fill="x")
 
         status = item.get("status", "done")
+        badge_lbl: Optional[tk.Label] = None
         # 标签只给特别/异常信息：已完成不贴彩色色块
         if status == "downloading":
-            tk.Label(
+            pct = float(item.get("percent") or 0.0)
+            badge_lbl = tk.Label(
                 row,
-                text="解析中",
+                text=f"{int(round(pct))}%" if pct > 0 else "解析中",
                 font=(FONT_FAMILY, 8, "bold"),
                 fg=ACCENT,
                 bg=ACCENT_LIGHT,
-                padx=self._px(7),
+                width=6,
                 pady=self._px(2),
-            ).pack(side="left", anchor="n", pady=(self._px(2), 0))
+            )
+            badge_lbl.pack(side="left", anchor="n", pady=(self._px(2), 0))
         elif status == "error":
             tk.Label(
                 row,
@@ -810,17 +867,31 @@ class DouyinDownloaderApp:
         title = str(item.get("title") or item.get("url") or "")
         if len(title) > 54:
             title = title[:52] + "…"
-        tk.Label(
+        title_lbl = tk.Label(
             mid,
             text=title,
             font=(FONT_FAMILY, 9, "bold"),
             fg=TEXT_PRIMARY,
             bg=BG_WINDOW,
             anchor="w",
-        ).pack(fill="x")
+        )
+        title_lbl.pack(fill="x")
+
+        bar_canvas: Optional[tk.Canvas] = None
+        fill_id: Optional[int] = None
+        if status == "downloading":
+            bh = self._px(4)
+            bar_canvas = tk.Canvas(
+                mid, height=bh, bg=BORDER, highlightthickness=0, bd=0
+            )
+            bar_canvas.pack(fill="x", pady=(self._px(5), self._px(2)))
+            pct = float(item.get("percent") or 0.0)
+            fill_id = bar_canvas.create_rectangle(
+                0, 0, int(self._px(480) * min(100.0, pct) / 100.0), bh, fill=ACCENT, width=0
+            )
 
         msg = f"{item.get('time', '')}  ·  {item.get('message', '')}"
-        tk.Label(
+        msg_lbl = tk.Label(
             mid,
             text=msg,
             font=(FONT_FAMILY, 8),
@@ -829,7 +900,17 @@ class DouyinDownloaderApp:
             anchor="w",
             wraplength=self._px(460),
             justify="left",
-        ).pack(fill="x", pady=(self._px(2), 0))
+        )
+        msg_lbl.pack(fill="x", pady=(self._px(2), 0))
+
+        if status == "downloading" and badge_lbl is not None:
+            self._active_widgets[str(item.get("id", ""))] = {
+                "badge": badge_lbl,
+                "title": title_lbl,
+                "msg": msg_lbl,
+                "bar": bar_canvas,
+                "fill_id": fill_id,
+            }
 
         actions = tk.Frame(row, bg=BG_WINDOW)
         actions.pack(side="right", anchor="n")
