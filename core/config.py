@@ -44,7 +44,7 @@ class AppConfig:
     download_dir: str = field(default_factory=_default_download_dir)
     cookie: str = ""
     watch_clipboard: bool = True
-    auto_download_on_paste: bool = True
+    auto_download_on_paste: bool = False
     naming: str = "{create}_{desc}"
     folderize: bool = False
     music: bool = False
