@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -29,6 +30,7 @@ from typing import Any, Callable, List, Optional
 from .config import APP_DIR, AppConfig, write_f2_config
 
 LogCallback = Callable[[str], None]
+ProgressCallback = Callable[[float, int, int, float, str], None]
 
 _CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 _MOBILE_UA = (
@@ -208,11 +210,12 @@ def _stream_download_file(
     timeout: int = 60,
     log_cb: Optional[LogCallback] = None,
     threads: int = 8,
+    progress_cb: Optional[ProgressCallback] = None,
+    display_title: str = "",
 ) -> tuple[bool, int, str]:
-    """模仿 1DM 多线程分片下载（支持 Range 时 8 线程并发，自动回退单线程）。"""
+    """模仿 1DM 多线程分片下载（支持 Range 时 8 线程并发，实时字节级进度回调）。"""
     tmp = dest.with_suffix(dest.suffix + ".part")
 
-    # 1. 先解析 302 跳转后的直链 CDN 地址并探测文件大小与 Range 支持
     final_url = url
     total = 0
     supports_range = False
@@ -240,7 +243,10 @@ def _stream_download_file(
     except Exception:
         supports_range = False
 
-    # 2. 若支持 Range 且文件 >= 2 MB，启用 8 线程分片并发下载（与 1DM 同款）
+    if progress_cb and total > 0:
+        progress_cb(0.0, 0, total, 0.0, display_title)
+
+    # 2. 若支持 Range 且文件 >= 2 MB，启用 8 线程分片并发下载（共享锁平滑上报进度）
     if supports_range and total >= 2 * 1024 * 1024 and threads > 1:
         num_parts = min(threads, max(2, total // (2 * 1024 * 1024)))
         part_size = total // num_parts
@@ -252,6 +258,21 @@ def _stream_download_file(
 
         t0 = time.monotonic()
         part_files: dict[int, Path] = {}
+        lock = threading.Lock()
+        state = {"done": 0, "last_ui": 0.0}
+
+        def report(force: bool = False) -> None:
+            if not progress_cb:
+                return
+            now = time.monotonic()
+            if not force and now - state["last_ui"] < 0.2:
+                return
+            state["last_ui"] = now
+            done = state["done"]
+            elapsed = max(0.1, now - t0)
+            spd = (done / 1048576) / elapsed
+            pct = min(99.9, done * 100.0 / total) if total > 0 else 0.0
+            progress_cb(pct, done, total, spd, display_title)
 
         def fetch_part(idx: int, start: int, end: int) -> tuple[int, int]:
             pf = dest.with_suffix(f"{dest.suffix}.p{idx}")
@@ -266,7 +287,11 @@ def _stream_download_file(
                     if not chunk:
                         break
                     f.write(chunk)
-                    got += len(chunk)
+                    n = len(chunk)
+                    got += n
+                    with lock:
+                        state["done"] += n
+                        report(force=False)
             expected = end - start + 1
             if got != expected:
                 raise IOError(f"分片 {idx} 不完整：{got}/{expected}")
@@ -276,18 +301,12 @@ def _stream_download_file(
         try:
             if log_cb:
                 log_cb(f"启用 {num_parts} 线程并发下载（{total/1048576:.1f} MB）…")
-            done_bytes = 0
             with ThreadPoolExecutor(max_workers=num_parts) as pool:
                 futs = [pool.submit(fetch_part, i, s, e) for i, s, e in ranges]
                 for fut in as_completed(futs):
-                    _, got = fut.result()
-                    done_bytes += got
-                    if log_cb:
-                        elapsed = max(0.1, time.monotonic() - t0)
-                        spd = (done_bytes / 1048576) / elapsed
-                        pct = done_bytes * 100.0 / total
-                        log_cb(f"分片完成：{done_bytes/1048576:.1f}/{total/1048576:.1f} MB ({pct:.0f}% · {spd:.2f} MB/s)")
-            # 按序合并分片
+                    fut.result()
+            with lock:
+                report(force=True)
             with open(tmp, "wb") as out:
                 for i in range(num_parts):
                     pf = part_files[i]
@@ -296,6 +315,9 @@ def _stream_download_file(
             for pf in part_files.values():
                 pf.unlink(missing_ok=True)
             tmp.replace(dest)
+            if progress_cb:
+                elapsed = max(0.1, time.monotonic() - t0)
+                progress_cb(100.0, total, total, (total / 1048576) / elapsed, display_title)
             return True, total, ""
         except Exception as exc:
             for pf in part_files.values():
@@ -307,6 +329,7 @@ def _stream_download_file(
     # 3. 单线程流式下载回退
     req = urllib.request.Request(final_url, headers={"User-Agent": _MOBILE_UA})
     written = 0
+    t0 = time.monotonic()
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             ct = (resp.headers.get("content-type") or "").lower()
@@ -315,7 +338,8 @@ def _stream_download_file(
             cl = resp.headers.get("content-length")
             if cl and cl.isdigit():
                 total = int(cl)
-            last_report = time.monotonic()
+            last_ui = 0.0
+            last_log = t0
             with open(tmp, "wb") as f:
                 while True:
                     chunk = resp.read(256 * 1024)
@@ -324,18 +348,26 @@ def _stream_download_file(
                     f.write(chunk)
                     written += len(chunk)
                     now = time.monotonic()
-                    if log_cb and now - last_report >= 1.5:
-                        last_report = now
-                        mb = written / (1024 * 1024)
+                    if progress_cb and now - last_ui >= 0.2:
+                        last_ui = now
+                        elapsed = max(0.1, now - t0)
+                        spd = (written / 1048576) / elapsed
+                        pct = min(99.9, written * 100.0 / total) if total > 0 else 0.0
+                        progress_cb(pct, written, total, spd, display_title)
+                    if log_cb and now - last_log >= 1.5:
+                        last_log = now
+                        mb = written / 1048576
                         if total > 0:
-                            pct = written * 100.0 / total
-                            log_cb(f"下载中：{mb:.1f} / {total/1048576:.1f} MB ({pct:.0f}%)")
+                            log_cb(f"下载中：{mb:.1f} / {total/1048576:.1f} MB ({written*100.0/total:.0f}%)")
                         else:
                             log_cb(f"下载中：{mb:.1f} MB")
         if written < 1024:
             tmp.unlink(missing_ok=True)
             return False, 0, f"文件过小（{written} 字节）"
         tmp.replace(dest)
+        if progress_cb:
+            elapsed = max(0.1, time.monotonic() - t0)
+            progress_cb(100.0, written, max(total, written), (written / 1048576) / elapsed, display_title)
         return True, written, ""
     except Exception as exc:
         tmp.unlink(missing_ok=True)
@@ -346,6 +378,7 @@ def _download_via_mobile_share(
     url: str,
     cfg: AppConfig,
     log_cb: Optional[LogCallback] = None,
+    progress_cb: Optional[ProgressCallback] = None,
 ) -> DownloadResult:
     """免 Cookie 主通道：解析移动端分享页并直接流式下载无水印 1080p/720p 视频或图集。"""
     t0 = time.monotonic()
@@ -416,10 +449,14 @@ def _download_via_mobile_share(
                 if not url_list:
                     continue
                 dest = save_dir / f"{title}_{idx:02d}.jpeg"
-                ok, nbytes, err = _stream_download_file(url_list[0], dest, timeout=45, log_cb=None)
+                ok, nbytes, err = _stream_download_file(
+                    url_list[0], dest, timeout=45, log_cb=None, progress_cb=None
+                )
                 if ok:
                     saved_files.append(str(dest))
                     emit(f"已保存图片 {idx}/{len(images)}（{nbytes/1024:.0f} KB）")
+                    if progress_cb:
+                        progress_cb(idx * 100.0 / len(images), idx, len(images), 0.0, title)
                 else:
                     emit(f"图片 {idx} 失败：{err}")
             if saved_files:
@@ -453,7 +490,14 @@ def _download_via_mobile_share(
         dest_mp4 = save_dir / f"{title}.mp4"
         for label, cand_url in candidates:
             emit(f"正在下载无水印视频（{label}）…")
-            ok, nbytes, err = _stream_download_file(cand_url, dest_mp4, timeout=120, log_cb=emit)
+            ok, nbytes, err = _stream_download_file(
+                cand_url,
+                dest_mp4,
+                timeout=120,
+                log_cb=emit,
+                progress_cb=progress_cb,
+                display_title=dest_mp4.name,
+            )
             if ok:
                 saved_files.append(str(dest_mp4))
                 mb = nbytes / (1024 * 1024)
@@ -573,13 +617,14 @@ def download_douyin_url(
     url: str,
     cfg: AppConfig,
     log_cb: Optional[LogCallback] = None,
+    progress_cb: Optional[ProgressCallback] = None,
 ) -> DownloadResult:
     """下载单个抖音无水印作品：优先免 Cookie 极速直下，失败自动回退 f2。"""
     t0 = time.monotonic()
 
     # 若用户未要求额外保存音频/封面（默认极简场景），优先走免 Cookie 极速通道
     if not (cfg.music or cfg.cover):
-        fast = _download_via_mobile_share(url, cfg, log_cb=log_cb)
+        fast = _download_via_mobile_share(url, cfg, log_cb=log_cb, progress_cb=progress_cb)
         if fast.success:
             return fast
         if log_cb:
