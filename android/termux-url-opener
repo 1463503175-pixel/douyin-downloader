@@ -1,0 +1,134 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Termux 系统分享回调：在抖音里点「分享 → 更多 → Termux」会自动调用本脚本
+# 模仿 1DM：优先免 Cookie 解析移动端分享页直链（无需登录 / 无需 API），失败自动回退 f2
+set -euo pipefail
+
+RAW_INPUT="${1:-}"
+CONF="$HOME/.douyin_dl.conf"
+[ -f "$CONF" ] && source "$CONF"
+
+MODE="${MODE:-direct}"
+SAVE_DIR="${SAVE_DIR:-$HOME/storage/downloads/Douyin}"
+IDM_PKG="${IDM_PKG:-idm.internet.download.manager}"
+COOKIE="${COOKIE:-}"
+
+mkdir -p "$SAVE_DIR" "$HOME/.f2_dl"
+
+URL=$(python3 - <<PYEOF
+import re
+text = """${RAW_INPUT}"""
+m = re.search(
+    r"https?://(?:v\.douyin\.com|www\.douyin\.com|www\.iesdouyin\.com|vm\.tiktok\.com|vt\.tiktok\.com|www\.tiktok\.com)/[A-Za-z0-9._~:/?#\[\]@!\$&'()*+,;=%-]+",
+    text,
+    re.I,
+)
+if m:
+    print(m.group(0).rstrip(".,;:!?)]}，。；：！？）》】」』'\"\`"))
+PYEOF
+)
+
+if [ -z "$URL" ]; then
+    echo "未识别到有效的抖音链接：$RAW_INPUT"
+    sleep 2
+    exit 1
+fi
+
+echo "▶ 已提取链接：$URL"
+
+# 1. 免 Cookie 解析移动端分享页直链（与 1DM 同原理，无需登录/Cookie）
+RESOLVED=$(python3 - <<PYEOF
+import json, re, urllib.request
+UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1"
+def get_text(u):
+    req = urllib.request.Request(u, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return r.geturl(), r.read().decode("utf-8", errors="replace")
+def find_key(obj, k):
+    if isinstance(obj, dict):
+        if k in obj: return obj[k]
+        for v in obj.values():
+            res = find_key(v, k)
+            if res is not None: return res
+    elif isinstance(obj, list):
+        for it in obj:
+            res = find_key(it, k)
+            if res is not None: return res
+    return None
+try:
+    final_url, html = get_text("${URL}")
+    m_id = re.search(r"/(?:video|note)/(\d+)", final_url)
+    if m_id:
+        aid = m_id.group(1)
+        if "iesdouyin.com/share/" not in final_url:
+            _, html = get_text(f"https://www.iesdouyin.com/share/video/{aid}/")
+        m_data = re.search(r"_ROUTER_DATA\s*=\s*(\{.*?\})\s*</script>", html, re.S)
+        if m_data:
+            data = json.loads(m_data.group(1))
+            items = find_key(data, "item_list") or []
+            if items:
+                it = items[0]
+                urls = (it.get("video") or {}).get("play_addr", {}).get("url_list") or []
+                if urls:
+                    clean = urls[0].replace("playwm", "play")
+                    clean = re.sub(r"ratio=[^&]+", "ratio=1080p", clean)
+                    print(clean)
+except Exception:
+    pass
+PYEOF
+) || true
+
+if [ -n "${RESOLVED:-}" ] && [ "$MODE" = "1dm" ]; then
+    echo "▶ 已免 Cookie 解析出 1080p 无水印直链，正在唤起 1DM…"
+    am start -a android.intent.action.VIEW -d "$RESOLVED" -p "$IDM_PKG" >/dev/null 2>&1 \
+        || am start -a android.intent.action.VIEW -d "$RESOLVED" -p "idm.internet.download.manager.plus" >/dev/null 2>&1 \
+        || am start -a android.intent.action.VIEW -d "$RESOLVED" >/dev/null 2>&1
+    exit 0
+fi
+
+if [ -n "${RESOLVED:-}" ] && [ "$MODE" = "direct" ]; then
+    OUT_FILE="$SAVE_DIR/douyin_$(date +%Y%m%d_%H%M%S).mp4"
+    echo "▶ 正在免 Cookie 直下到：$OUT_FILE"
+    if python3 - "$RESOLVED" "$OUT_FILE" <<'PYEOF'
+import sys, urllib.request
+UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1"
+req = urllib.request.Request(sys.argv[1], headers={"User-Agent": UA})
+with urllib.request.urlopen(req, timeout=120) as r, open(sys.argv[2], "wb") as f:
+    while True:
+        chunk = r.read(262144)
+        if not chunk: break
+        f.write(chunk)
+PYEOF
+    then
+        echo "✅ 下载完成：$OUT_FILE"
+        command -v termux-media-scan >/dev/null 2>&1 && termux-media-scan "$OUT_FILE" >/dev/null 2>&1 || true
+        sleep 1
+        exit 0
+    fi
+fi
+
+# 2. 回退 f2 兜底引擎
+echo "▶ 切换至 f2 兜底引擎…"
+YAML_PATH="$HOME/.f2_dl/douyin.yaml"
+python3 - <<PYEOF
+save_dir = ${SAVE_DIR@Q}
+cookie = ${COOKIE@Q}
+q = lambda s: "'" + s.replace("'", "''") + "'"
+open("${YAML_PATH}", "w", encoding="utf-8").write("\n".join([
+    "douyin:",
+    f"  cookie: {q(cookie.strip())}",
+    "  headers:",
+    "    User-Agent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'",
+    "    Referer: 'https://www.douyin.com/'",
+    "  mode: 'one'",
+    f"  path: {q(save_dir)}",
+    "  folderize: false",
+    "  naming: '{create}_{desc}'",
+    "  max_counts: 1",
+    "  max_retries: 3",
+    "  timeout: 20",
+]) + "\n")
+PYEOF
+python3 -m f2 dy -c "$YAML_PATH" -u "$URL" -M one -p "$SAVE_DIR"
+command -v termux-media-scan >/dev/null 2>&1 && termux-media-scan -r "$SAVE_DIR" >/dev/null 2>&1 || true
+echo "✅ 完成！"
+sleep 1
