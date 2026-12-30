@@ -363,17 +363,14 @@ class DouyinDownloaderApp:
         y = max(0, (sh - self.WIN_H) // 2 - 20)
         self.root.geometry(f"{self.WIN_W}x{self.WIN_H}+{x}+{y}")
 
-        # 尝试生成一个简洁的圆角蓝底图标
+        # 加载统一自定义图标（兼容 PyInstaller 单文件 _MEIPASS）
         try:
-            icon = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-            d = ImageDraw.Draw(icon)
-            d.rounded_rectangle([2, 2, 62, 62], radius=16, fill=ACCENT)
-            # 极简下载箭头
-            d.line([(32, 16), (32, 41)], fill="#FFFFFF", width=5)
-            d.line([(21, 31), (32, 42), (43, 31)], fill="#FFFFFF", width=5, joint="curve")
-            d.line([(18, 48), (46, 48)], fill="#FFFFFF", width=4)
-            self._app_icon = ImageTk.PhotoImage(icon)
-            self.root.iconphoto(True, self._app_icon)
+            res_base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+            icon_png = res_base / "assets" / "app_icon.png"
+            if icon_png.exists():
+                icon = Image.open(icon_png).convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
+                self._app_icon = ImageTk.PhotoImage(icon)
+                self.root.iconphoto(True, self._app_icon)
         except Exception:
             pass
 
