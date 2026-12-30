@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""抖音下载引擎解耦封装层。
+"""ddown 引擎解耦封装层。
 
 策略顺序（模仿 1DM 免登录体验，零 F12 / 零手动 Cookie）：
 1. 主通道：移动端分享页（iesdouyin.com）解析 `_ROUTER_DATA` → 无水印直链
