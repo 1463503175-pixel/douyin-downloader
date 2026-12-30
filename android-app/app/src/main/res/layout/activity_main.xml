@@ -1,55 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root_container"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#F5F5F7"
+    android:fitsSystemWindows="true"
     android:orientation="vertical"
     android:paddingLeft="20dp"
-    android:paddingTop="24dp"
+    android:paddingTop="12dp"
     android:paddingRight="20dp"
     android:paddingBottom="16dp">
 
-    <!-- 顶栏（极简无废话副标） -->
-    <LinearLayout
-        android:layout_width="match_parent"
+    <!-- 顶栏：只保留干净标题，删掉右上角凑数标签 -->
+    <TextView
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingBottom="18dp">
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="18dp"
+        android:text="抖音下载"
+        android:textColor="#1D1D1F"
+        android:textSize="28sp"
+        android:textStyle="bold" />
 
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="抖音下载"
-            android:textColor="#1D1D1F"
-            android:textSize="26sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="免 Cookie 直连"
-            android:textColor="#6E6E73"
-            android:textSize="12sp" />
-    </LinearLayout>
-
-    <!-- 主输入卡片 -->
+    <!-- 主输入区：去掉外框嵌套与多余小标题 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_card"
         android:orientation="vertical"
-        android:padding="16dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:text="分享链接"
-            android:textColor="#6E6E73"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+        android:padding="14dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -60,14 +39,14 @@
             <EditText
                 android:id="@+id/et_url"
                 android:layout_width="0dp"
-                android:layout_height="42dp"
+                android:layout_height="44dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_input"
-                android:hint="粘贴或自动填入抖音链接"
+                android:hint="抖音链接"
                 android:imeOptions="actionGo"
                 android:inputType="textUri"
                 android:maxLines="1"
-                android:paddingLeft="12dp"
+                android:paddingLeft="14dp"
                 android:paddingRight="12dp"
                 android:singleLine="true"
                 android:textColor="#1D1D1F"
@@ -77,7 +56,7 @@
             <TextView
                 android:id="@+id/btn_download"
                 android:layout_width="76dp"
-                android:layout_height="42dp"
+                android:layout_height="44dp"
                 android:layout_marginLeft="10dp"
                 android:background="@drawable/bg_btn_primary"
                 android:clickable="true"
@@ -92,7 +71,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="10dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -101,7 +80,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="保存至 Download/Douyin"
+                android:text="Download/Douyin"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -111,18 +90,18 @@
                 android:layout_height="wrap_content"
                 android:paddingLeft="8dp"
                 android:paddingTop="4dp"
-                android:paddingRight="4dp"
+                android:paddingRight="8dp"
                 android:paddingBottom="4dp"
                 android:text="粘贴"
-                android:textColor="#0071E3"
+                android:textColor="#1D1D1F"
                 android:textSize="13sp" />
 
             <TextView
                 android:id="@+id/btn_clear_input"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginLeft="12dp"
-                android:paddingLeft="4dp"
+                android:layout_marginLeft="6dp"
+                android:paddingLeft="6dp"
                 android:paddingTop="4dp"
                 android:paddingRight="2dp"
                 android:paddingBottom="4dp"
@@ -132,24 +111,24 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- 状态提示（如：已从剪贴板填入，请点击「下载」确认） -->
+    <!-- 仅在待确认/出错时显示，平常收起不占空位 -->
     <TextView
         android:id="@+id/tv_status"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
-        android:layout_marginBottom="10dp"
-        android:minHeight="20dp"
-        android:textColor="#0071E3"
-        android:textSize="13sp" />
+        android:textColor="#1D1D1F"
+        android:textSize="13sp"
+        android:visibility="gone" />
 
-    <!-- 最近记录标题 -->
+    <!-- 最近记录标题（拉开与输入区的垂直呼吸感） -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingBottom="8dp">
+        android:paddingBottom="10dp">
 
         <TextView
             android:id="@+id/tv_history_title"
@@ -186,7 +165,7 @@
         android:gravity="center"
         android:paddingTop="56dp"
         android:paddingBottom="56dp"
-        android:text="复制抖音分享口令后切回这里，点击「下载」确认"
+        android:text="复制链接切回这里，点「下载」开始"
         android:textColor="#8E8E93"
         android:textSize="13sp" />
 
