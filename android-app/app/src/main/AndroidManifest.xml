@@ -27,7 +27,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- 支持抖音里点「分享 → 更多 → 抖音下载」一键填入待确认 -->
+            <!-- 支持系统分享菜单（分享 → 更多 → ddown）一键填入待确认 -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
