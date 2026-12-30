@@ -43,7 +43,8 @@ object DouyinEngine {
         val success: Boolean,
         val title: String,
         val message: String,
-        val uriString: String? = null
+        val uriString: String? = null,
+        val coverPath: String? = null
     )
 
     private fun openGet(urlStr: String, range: String? = null, followRedirect: Boolean = true): HttpURLConnection {
@@ -119,14 +120,29 @@ object DouyinEngine {
         return if (cut.isNotBlank()) cut else fallback
     }
 
+    private fun saveCover(context: Context, awemeId: String, coverUrl: String?): String? {
+        if (coverUrl.isNullOrBlank()) return null
+        return try {
+            val dir = File(context.filesDir, "covers").apply { mkdirs() }
+            val out = File(dir, "c_$awemeId.jpg")
+            val conn = openGet(coverUrl)
+            conn.connect()
+            conn.inputStream.use { ins -> FileOutputStream(out).use { ins.copyTo(it) } }
+            conn.disconnect()
+            if (out.length() > 100) out.absolutePath else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun download(
         context: Context,
         shareUrl: String,
-        onProgress: (pct: Int, title: String, msg: String) -> Unit
+        onProgress: (pct: Int, title: String, msg: String, coverPath: String?) -> Unit
     ): Result {
         val t0 = System.currentTimeMillis()
         try {
-            onProgress(0, shareUrl, "正在解析无水印地址…")
+            onProgress(0, shareUrl, "正在解析…", null)
             var (finalUrl, html) = fetchTextAndFinalUrl(shareUrl)
             val mId = AWEME_ID_PATTERN.matcher(finalUrl)
             if (!mId.find()) {
@@ -152,6 +168,10 @@ object DouyinEngine {
             val item = items.getJSONObject(0)
             val desc = item.optString("desc", "")
             val title = sanitizeName(desc, "douyin_$awemeId")
+            val coverUrl = item.optJSONObject("video")?.optJSONObject("cover")?.optJSONArray("url_list")?.optString(0)
+                ?: item.optJSONArray("images")?.optJSONObject(0)?.optJSONArray("url_list")?.optString(0)
+            val coverPath = saveCover(context, awemeId, coverUrl)
+            if (coverPath != null) onProgress(0, title, "准备下载…", coverPath)
 
             // 图集作品
             val images = item.optJSONArray("images")
@@ -170,13 +190,13 @@ object DouyinEngine {
                         lastUri = uri
                     }
                     val pct = ((i + 1) * 100) / images.length()
-                    onProgress(pct, title, "已保存图片 $savedCount/${images.length()}")
+                    onProgress(pct, title, "已保存图片 $savedCount/${images.length()}", coverPath)
                 }
                 val sec = (System.currentTimeMillis() - t0) / 1000.0
                 return if (savedCount > 0) {
-                    Result(true, title, String.format("已完成，%d 张图片（%.1fs）", savedCount, sec), lastUri?.toString())
+                    Result(true, title, String.format("%d 张图片 · %.1fs", savedCount, sec), lastUri?.toString(), coverPath)
                 } else {
-                    Result(false, title, "图集保存失败")
+                    Result(false, title, "图集保存失败", null, coverPath)
                 }
             }
 
@@ -204,7 +224,7 @@ object DouyinEngine {
                         } else {
                             String.format("已下载 %.1f MB", done / 1048576.0)
                         }
-                        onProgress(pct, fileName, msg)
+                        onProgress(pct, fileName, msg, coverPath)
                     }
                     val savedUri = moveFileToDownloads(context, tempFile, fileName, "video/mp4")
                     tempFile.delete()
@@ -213,14 +233,15 @@ object DouyinEngine {
                     return Result(
                         true,
                         fileName,
-                        String.format("已完成，%s · %.1f MB（%.1fs）", label, mb, sec),
-                        savedUri?.toString()
+                        String.format("%s · %.1f MB · %.1fs", label, mb, sec),
+                        savedUri?.toString(),
+                        coverPath
                     )
                 } catch (_: Exception) {
                     tempFile.delete()
                 }
             }
-            return Result(false, fileName, "下载失败，请检查网络或重试")
+            return Result(false, fileName, "下载失败，请检查网络或重试", null, coverPath)
         } catch (e: Exception) {
             return Result(false, shareUrl, e.message ?: "解析失败")
         }
