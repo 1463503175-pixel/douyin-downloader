@@ -301,17 +301,17 @@ class TaskAdapter(
     override fun getItemCount(): Int = items.size
 
     override fun onBindViewHolder(holder: VH, position: Int) {
-        val it = items[position]
-        holder.title.text = it.title
-        holder.msg.text = "${it.time}  ·  ${it.message}"
+        val item = items[position]
+        holder.title.text = item.title
+        holder.msg.text = "${item.time}  ·  ${item.message}"
 
-        when (it.status) {
+        when (item.status) {
             "downloading" -> {
-                holder.badge.text = if (it.percent > 0) "${it.percent}%" else "解析中"
+                holder.badge.text = if (item.percent > 0) "${item.percent}%" else "解析中"
                 holder.badge.setTextColor(Color.parseColor("#0071E3"))
                 holder.badge.setBackgroundResource(R.drawable.bg_badge_blue)
                 holder.pb.visibility = View.VISIBLE
-                holder.pb.progress = it.percent
+                holder.pb.progress = item.percent
                 holder.btnLoc.visibility = View.GONE
                 holder.btnAction.visibility = View.GONE
             }
@@ -323,7 +323,7 @@ class TaskAdapter(
                 holder.btnLoc.visibility = View.GONE
                 holder.btnAction.visibility = View.VISIBLE
                 holder.btnAction.text = "重试"
-                holder.btnAction.setOnClickListener { onRetry(it) }
+                holder.btnAction.setOnClickListener { onRetry(item) }
             }
             else -> {
                 holder.badge.text = "✓"
@@ -331,10 +331,10 @@ class TaskAdapter(
                 holder.badge.background = null
                 holder.pb.visibility = View.GONE
                 holder.btnLoc.visibility = View.VISIBLE
-                holder.btnLoc.setOnClickListener { onLocation(it) }
+                holder.btnLoc.setOnClickListener { onLocation(item) }
                 holder.btnAction.visibility = View.VISIBLE
                 holder.btnAction.text = "打开"
-                holder.btnAction.setOnClickListener { onOpen(it) }
+                holder.btnAction.setOnClickListener { onOpen(item) }
             }
         }
     }
