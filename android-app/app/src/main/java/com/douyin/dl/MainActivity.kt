@@ -3,8 +3,13 @@ package com.douyin.dl
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
 import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -19,7 +24,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -92,7 +97,7 @@ class MainActivity : AppCompatActivity() {
             onLocation = { openDownloadsFolder() },
             onRetry = { item -> startDownload(item.url) }
         )
-        rvHistory.layoutManager = LinearLayoutManager(this)
+        rvHistory.layoutManager = GridLayoutManager(this, 2)
         rvHistory.adapter = adapter
         refreshHeader()
 
@@ -308,11 +313,19 @@ class TaskAdapter(
     private val onRetry: (TaskItem) -> Unit
 ) : RecyclerView.Adapter<TaskAdapter.VH>() {
 
+    private val blurCache = HashMap<String, Bitmap>()
+    private val coverCache = HashMap<String, Bitmap>()
+
     class VH(v: View) : RecyclerView.ViewHolder(v) {
-        val ivThumb: ImageView = v.findViewById(R.id.iv_thumb)
-        val tvOverlay: TextView = v.findViewById(R.id.tv_thumb_overlay)
-        val title: TextView = v.findViewById(R.id.tv_title)
+        val flCover: View = v.findViewById(R.id.fl_cover)
+        val ivBg: ImageView = v.findViewById(R.id.iv_bg_blur)
+        val ivFg: ImageView = v.findViewById(R.id.iv_fg)
+        val tvState: TextView = v.findViewById(R.id.tv_cover_state)
+        val llScrim: View = v.findViewById(R.id.ll_scrim)
+        val tvLeft: TextView = v.findViewById(R.id.tv_cover_left)
+        val tvRight: TextView = v.findViewById(R.id.tv_cover_right)
         val pb: ProgressBar = v.findViewById(R.id.pb_download)
+        val title: TextView = v.findViewById(R.id.tv_title)
         val msg: TextView = v.findViewById(R.id.tv_message)
         val btnLoc: TextView = v.findViewById(R.id.btn_loc)
         val btnAction: TextView = v.findViewById(R.id.btn_action)
@@ -325,71 +338,89 @@ class TaskAdapter(
 
     override fun getItemCount(): Int = items.size
 
-    private fun bindCover(holder: VH, item: TaskItem) {
+    private fun makeSoftBlur(src: Bitmap): Bitmap {
+        // 超轻量同图柔和模糊铺底（缩放至 20px 再放大双线性平滑，零依赖超快）
+        val tiny = Bitmap.createScaledBitmap(src, 18, 24, true)
+        val out = Bitmap.createScaledBitmap(tiny, 144, 192, true)
+        tiny.recycle()
+        val darkened = Bitmap.createBitmap(out.width, out.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(darkened)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        val cm = ColorMatrix(floatArrayOf(
+            0.78f, 0f, 0f, 0f, 0f,
+            0f, 0.78f, 0f, 0f, 0f,
+            0f, 0f, 0.78f, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f
+        ))
+        paint.colorFilter = ColorMatrixColorFilter(cm)
+        canvas.drawBitmap(out, 0f, 0f, paint)
+        out.recycle()
+        return darkened
+    }
+
+    private fun bindCover(holder: VH, item: TaskItem): Boolean {
         val cp = item.coverPath
         if (!cp.isNullOrBlank() && File(cp).exists()) {
-            val bmp = BitmapFactory.decodeFile(cp)
-            if (bmp != null) {
-                holder.ivThumb.setImageBitmap(bmp)
-                holder.ivThumb.setBackgroundResource(R.drawable.bg_thumb)
-                return
-            }
+            val fg = coverCache.getOrPut(cp) { BitmapFactory.decodeFile(cp) ?: return false }
+            val bg = blurCache.getOrPut(cp) { makeSoftBlur(fg) }
+            holder.ivBg.setImageBitmap(bg)
+            holder.ivFg.setImageBitmap(fg)
+            return true
         }
-        holder.ivThumb.setImageDrawable(null)
+        holder.ivBg.setImageDrawable(null)
+        holder.ivFg.setImageDrawable(null)
+        return false
     }
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val item = items[position]
         holder.title.text = item.title
-        holder.msg.text = item.message
-        bindCover(holder, item)
+        val hasCover = bindCover(holder, item)
 
         when (item.status) {
             "downloading" -> {
-                holder.tvOverlay.text = if (item.percent > 0) "${item.percent}%" else "解析"
-                holder.tvOverlay.setTextColor(Color.parseColor("#0071E3"))
-                holder.tvOverlay.textSize = 11.5f
-                if (item.coverPath.isNullOrBlank()) {
-                    holder.ivThumb.setBackgroundResource(R.drawable.bg_thumb_dl)
-                    holder.tvOverlay.setBackgroundColor(Color.TRANSPARENT)
-                } else {
-                    holder.tvOverlay.setTextColor(Color.WHITE)
-                    holder.tvOverlay.setBackgroundColor(Color.parseColor("#66000000"))
-                }
+                holder.flCover.setBackgroundColor(Color.parseColor("#1C1C1E"))
+                holder.tvState.visibility = if (hasCover) View.GONE else View.VISIBLE
+                holder.tvState.text = if (item.percent > 0) "${item.percent}%" else "解析中"
+                holder.tvState.setTextColor(Color.WHITE)
+                holder.llScrim.visibility = View.VISIBLE
+                holder.tvLeft.text = item.message
+                holder.tvRight.text = "${item.percent}%"
                 holder.pb.visibility = View.VISIBLE
                 holder.pb.progress = item.percent
+                holder.msg.text = "下载中"
                 holder.btnLoc.visibility = View.GONE
                 holder.btnAction.visibility = View.GONE
             }
             "error" -> {
-                holder.ivThumb.setBackgroundResource(R.drawable.bg_thumb_err)
-                holder.tvOverlay.text = "失败"
-                holder.tvOverlay.textSize = 11f
-                holder.tvOverlay.setTextColor(Color.parseColor("#C81E1E"))
-                holder.tvOverlay.setBackgroundColor(Color.TRANSPARENT)
+                holder.flCover.setBackgroundColor(Color.parseColor("#1AD70015"))
+                holder.tvState.visibility = View.VISIBLE
+                holder.tvState.text = "解析失败"
+                holder.tvState.setTextColor(Color.parseColor("#C81E1E"))
+                holder.llScrim.visibility = View.GONE
                 holder.pb.visibility = View.GONE
+                holder.msg.text = item.message
                 holder.btnLoc.visibility = View.GONE
                 holder.btnAction.visibility = View.VISIBLE
                 holder.btnAction.text = "重试"
                 holder.btnAction.setOnClickListener { onRetry(item) }
             }
             else -> {
-                if (item.coverPath.isNullOrBlank()) {
-                    holder.ivThumb.setBackgroundResource(R.drawable.bg_thumb)
-                    holder.tvOverlay.text = "▶"
-                    holder.tvOverlay.textSize = 14f
-                    holder.tvOverlay.setTextColor(Color.parseColor("#E6FFFFFF"))
-                    holder.tvOverlay.setBackgroundColor(Color.TRANSPARENT)
-                } else {
-                    holder.tvOverlay.text = ""
-                    holder.tvOverlay.setBackgroundColor(Color.TRANSPARENT)
-                }
+                holder.flCover.setBackgroundColor(Color.parseColor("#1C1C1E"))
+                holder.tvState.visibility = if (hasCover) View.GONE else View.VISIBLE
+                holder.tvState.text = "▶"
+                holder.tvState.setTextColor(Color.parseColor("#E6FFFFFF"))
+                holder.llScrim.visibility = View.VISIBLE
+                holder.tvLeft.text = item.message
+                holder.tvRight.text = ""
                 holder.pb.visibility = View.GONE
+                holder.msg.text = item.time
                 holder.btnLoc.visibility = View.VISIBLE
                 holder.btnLoc.setOnClickListener { onLocation(item) }
                 holder.btnAction.visibility = View.VISIBLE
                 holder.btnAction.text = "打开"
                 holder.btnAction.setOnClickListener { onOpen(item) }
+                holder.flCover.setOnClickListener { onOpen(item) }
             }
         }
     }
@@ -397,14 +428,12 @@ class TaskAdapter(
     override fun onBindViewHolder(holder: VH, position: Int, payloads: MutableList<Any>) {
         if (payloads.contains("progress")) {
             val item = items[position]
-            bindCover(holder, item)
-            holder.tvOverlay.text = if (item.percent > 0) "${item.percent}%" else "解析"
-            if (!item.coverPath.isNullOrBlank()) {
-                holder.tvOverlay.setTextColor(Color.WHITE)
-                holder.tvOverlay.setBackgroundColor(Color.parseColor("#66000000"))
-            }
+            val hasCover = bindCover(holder, item)
+            holder.tvState.visibility = if (hasCover) View.GONE else View.VISIBLE
+            holder.tvState.text = if (item.percent > 0) "${item.percent}%" else "解析中"
             holder.title.text = item.title
-            holder.msg.text = item.message
+            holder.tvLeft.text = item.message
+            holder.tvRight.text = "${item.percent}%"
             holder.pb.progress = item.percent
         } else {
             super.onBindViewHolder(holder, position, payloads)
