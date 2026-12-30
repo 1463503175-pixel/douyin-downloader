@@ -1,37 +1,35 @@
-# 抖音链接一键自动下载工具（Windows 单文件 EXE + 安卓 Termux / 1DM）
+# ddown
 
-纯本地运行，**无需自建 API、无需 Docker、无需登录、无需手动复制 Cookie**。
+轻量、纯本地的跨平台短视频/图集保存工具（**Windows 单文件 EXE + 安卓 APK**）。
+
+- **无需自建 API、无需 Docker、无需登录、无需手动复制 Cookie**。
+- **双端确认后再下载**：自动检测剪贴板链接并填入输入框，点击 **下载** 后才开始。
 
 ## 核心特性
 
-- **Windows 单文件便携版（`抖音下载器.exe`）**
-  - 复制一个 `exe` 到任意连网的 Windows 电脑即可双击运行，无需预装 Python 或任何运行库。
-  - 默认走 **免 Cookie 移动端分享页直链通道**（自动优先 1080p，回退默认清晰度，支持无水印视频与图集）。
-  - 内置 **8 线程 HTTP `Range` 并发分片下载**（模仿 1DM 加速机制，绕过 CDN 单线程限速）。
-  - 支持 **剪贴板自动监听**、粘贴即自动提取短链下载、极简 Apple HIG 浅色界面。
+- **Windows 单文件便携版（`ddown.exe`）**
+  - 复制一个 `exe` 到任意连网 Windows 电脑即可双击运行，无需预装 Python。
+  - 默认走 **免 Cookie 直连通道**（自动优先 1080p，支持无水印视频与图集）。
+  - 内置 **8 线程 HTTP `Range` 并发分片下载**、实时百分比进度条与「位置 / 打开」操作。
   - 可选本地兜底引擎 `Johnserf-Seed/f2`（仅在处理私密/需登录作品时才用到）。
-- **安卓手机端（Termux + 可选 1DM 联动）**
-  - 与桌面端同原理，纯本地免 Cookie 解析 1080p 无水印直链。
-  - 在抖音点 **分享 → 更多 → Termux**，可选择 **直下到相册** 或 **自动唤起 1DM 接管多线程下载**。
-  - 详见 [android/README_ANDROID.md](android/README_ANDROID.md)。
+- **安卓原生版（`ddown.apk`）**
+  - 安装即用，体积仅 ~3.6 MB，无需 Termux。
+  - 与桌面端一致的极简 UI、8 线程并发下载、实时百分比与 4dp 进度条。
+  - 支持系统分享菜单（`分享 → 更多 → ddown`）一键填入待确认。
+- **安卓 Termux 脚本（可选）**
+  - 仓库内 `android/` 亦保留 Termux + 1DM 联动脚本，详见 [android/README_ANDROID.md](android/README_ANDROID.md)。
 
 ## 使用方法
 
-### Windows
-1. 前往本仓库 **Releases** 下载 `抖音下载器.exe`（或自行用 PyInstaller 打包）。
-2. 双击运行，复制任意抖音分享口令（例如 `7.17 ... https://v.douyin.com/xxxxx/`），程序会自动提取短链并无水印下载到 `Downloads\Douyin`。
+前往本仓库 **Releases** 下载最新版 **`ddown.exe`**（Windows）或 **`ddown.apk`**（安卓）。
 
-### 安卓（Termux）
-参考 [android/README_ANDROID.md](android/README_ANDROID.md)，三步完成配置。
-
-## 从源码运行 / 打包
+## 从源码打包 Windows
 
 ```bash
 pip install pillow pyinstaller
 python app.py
 
-# 打包为单文件 exe
-pyinstaller --noconfirm --clean --onefile --windowed --name "抖音下载器" --icon "assets/app.ico" app.py
+pyinstaller --noconfirm --clean --onefile --windowed --name "ddown" --icon "assets/app.ico" --add-data "assets/app_icon.png;assets" app.py
 ```
 
 ## 免责声明
