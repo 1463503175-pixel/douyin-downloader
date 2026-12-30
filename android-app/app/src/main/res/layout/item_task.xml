@@ -2,68 +2,109 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="11dp"
-    android:background="@drawable/bg_glass"
-    android:gravity="top"
-    android:orientation="horizontal"
-    android:padding="12dp">
+    android:layout_margin="5dp"
+    android:background="@drawable/bg_card_glass"
+    android:clipToOutline="true"
+    android:orientation="vertical">
 
-    <!-- 52x68 圆角竖版封面槽（真实封面图 / 下载中百分比 / 失败状态） -->
+    <!-- 3:4 封面容器（同图模糊铺底 + 前景完整居中，零裁切零黑边） -->
     <FrameLayout
-        android:layout_width="52dp"
-        android:layout_height="68dp">
+        android:id="@+id/fl_cover"
+        android:layout_width="match_parent"
+        android:layout_height="208dp"
+        android:background="#1C1C1E">
 
         <ImageView
-            android:id="@+id/iv_thumb"
+            android:id="@+id/iv_bg_blur"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@drawable/bg_thumb"
-            android:clipToOutline="true"
             android:scaleType="centerCrop" />
 
+        <ImageView
+            android:id="@+id/iv_fg"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitCenter" />
+
         <TextView
-            android:id="@+id/tv_thumb_overlay"
+            android:id="@+id/tv_cover_state"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:gravity="center"
-            android:text="▶"
-            android:textColor="#E6FFFFFF"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-    </FrameLayout>
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
 
-    <!-- 右侧内容 -->
-    <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginLeft="12dp"
-        android:layout_weight="1"
-        android:orientation="vertical">
-
-        <TextView
-            android:id="@+id/tv_title"
+        <!-- 底部渐隐信息层 -->
+        <LinearLayout
+            android:id="@+id/ll_scrim"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:lineSpacingExtra="2dp"
-            android:textColor="#141518"
-            android:textSize="13.5sp"
-            android:textStyle="bold" />
+            android:layout_gravity="bottom"
+            android:background="@drawable/bg_scrim"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="8dp"
+            android:paddingTop="18dp"
+            android:paddingRight="8dp"
+            android:paddingBottom="7dp">
+
+            <TextView
+                android:id="@+id/tv_cover_left"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="#FFFFFF"
+                android:textSize="10.5sp" />
+
+            <TextView
+                android:id="@+id/tv_cover_right"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="4dp"
+                android:textColor="#FFFFFF"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <ProgressBar
             android:id="@+id/pb_download"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
-            android:layout_height="4dp"
-            android:layout_marginTop="8dp"
+            android:layout_height="3.5dp"
+            android:layout_gravity="bottom"
             android:max="100"
             android:progress="0"
-            android:progressDrawable="@drawable/progress_obsidian"
+            android:progressDrawable="@drawable/progress_cover"
             android:visibility="gone" />
+    </FrameLayout>
+
+    <!-- 卡片文字区：完整显示视频名，不截断 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingLeft="9dp"
+        android:paddingTop="8dp"
+        android:paddingRight="9dp"
+        android:paddingBottom="9dp">
+
+        <TextView
+            android:id="@+id/tv_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:lineSpacingExtra="1.5dp"
+            android:textColor="#141518"
+            android:textSize="12sp"
+            android:textStyle="bold" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="7dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -73,21 +114,21 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:textColor="#6B7280"
-                android:textSize="11.5sp" />
+                android:textSize="10.5sp" />
 
             <TextView
                 android:id="@+id/btn_loc"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginLeft="6dp"
+                android:layout_marginLeft="4dp"
                 android:background="@drawable/bg_chip_glass"
-                android:paddingLeft="10dp"
-                android:paddingTop="4dp"
-                android:paddingRight="10dp"
-                android:paddingBottom="4dp"
+                android:paddingLeft="7dp"
+                android:paddingTop="3dp"
+                android:paddingRight="7dp"
+                android:paddingBottom="3dp"
                 android:text="位置"
                 android:textColor="#3A3F47"
-                android:textSize="11.5sp"
+                android:textSize="10.5sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
 
@@ -95,15 +136,15 @@
                 android:id="@+id/btn_action"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginLeft="6dp"
+                android:layout_marginLeft="4dp"
                 android:background="@drawable/bg_chip_dark"
-                android:paddingLeft="10dp"
-                android:paddingTop="4dp"
-                android:paddingRight="10dp"
-                android:paddingBottom="4dp"
+                android:paddingLeft="8dp"
+                android:paddingTop="3dp"
+                android:paddingRight="8dp"
+                android:paddingBottom="3dp"
                 android:text="打开"
                 android:textColor="#FFFFFF"
-                android:textSize="11.5sp"
+                android:textSize="10.5sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
         </LinearLayout>
