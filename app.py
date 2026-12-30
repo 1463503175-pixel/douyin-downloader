@@ -459,7 +459,6 @@ class DouyinDownloaderApp:
         )
         self._url_entry.pack(fill="x", expand=True)
         self._url_entry.bind("<Return>", lambda _e: self._submit_input())
-        self._url_entry.bind("<<Paste>>", self._on_paste_event)
 
         self._download_btn = PillButton(
             entry_row,
@@ -658,9 +657,9 @@ class DouyinDownloaderApp:
         self.cfg.watch_clipboard = val
         self.cfg.save()
         if val:
-            self._set_status("已开启剪贴板监听：复制抖音链接将自动下载。", GREEN)
+            self._set_status("已开启剪贴板检测：复制链接会自动填入，点击「下载」后开始。", TEXT_SECONDARY)
         else:
-            self._set_status("已关闭剪贴板监听：请手动粘贴链接后下载。", TEXT_SECONDARY)
+            self._set_status("已关闭剪贴板检测。", TEXT_SECONDARY)
 
     def _choose_folder(self) -> None:
         folder = filedialog.askdirectory(
@@ -673,10 +672,6 @@ class DouyinDownloaderApp:
             self._path_label.configure(text=_shorten_path(folder, 30))
             self._set_status(f"保存目录已更新：{folder}", TEXT_SECONDARY)
 
-    def _on_paste_event(self, _e: tk.Event) -> None:
-        if self.cfg.auto_download_on_paste:
-            self.root.after(120, self._submit_input)
-
     def _poll_clipboard(self) -> None:
         if self.cfg.watch_clipboard:
             try:
@@ -686,12 +681,14 @@ class DouyinDownloaderApp:
             if current and current != self._last_clipboard:
                 self._last_clipboard = current
                 urls = extract_douyin_urls(current)
-                for url in urls:
-                    if url not in self._seen_urls:
-                        self._seen_urls.add(url)
-                        self._url_var.set(url)
-                        self._set_status(f"检测到新链接，正在自动解析：{url}", ACCENT)
-                        self._enqueue_download(url)
+                if urls:
+                    url = urls[0]
+                    self._url_var.set(url)
+                    self._set_status("已从剪贴板填入链接，请点击「下载」确认开始。", ACCENT)
+                    try:
+                        self._url_entry.icursor("end")
+                    except Exception:
+                        pass
         self.root.after(900, self._poll_clipboard)
 
     def _submit_input(self) -> None:
