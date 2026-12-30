@@ -93,6 +93,19 @@ def _open_path(path_str: str) -> None:
         os.startfile(str(target))  # type: ignore[attr-defined]
 
 
+def _reveal_in_folder(path_str: str) -> None:
+    """打开文件所在文件夹并高亮选中该文件。"""
+    target = Path(path_str)
+    if os.name == "nt":
+        if target.exists():
+            import subprocess as _sp
+            _sp.Popen(["explorer", f"/select,{str(target)}"])
+        elif target.parent.exists():
+            os.startfile(str(target.parent))  # type: ignore[attr-defined]
+        else:
+            messagebox.showwarning("提示", f"目录不存在：\n{target.parent}")
+
+
 # ---------------------------------------------------------------------------
 # 2× 超采样抗锯齿圆角绘图组件
 # ---------------------------------------------------------------------------
@@ -769,8 +782,6 @@ class DouyinDownloaderApp:
                 badge.configure(text="解析中")
             title_lbl = widgets["title"]
             t = str(item.get("title") or item.get("url") or "")
-            if len(t) > 54:
-                t = t[:52] + "…"
             title_lbl.configure(text=t)
             msg_lbl = widgets["msg"]
             msg_lbl.configure(text=f"{item.get('time', '')}  ·  {item.get('message', '')}")
@@ -865,8 +876,6 @@ class DouyinDownloaderApp:
         mid.pack(side="left", fill="x", expand=True, padx=(self._px(10), self._px(8)))
 
         title = str(item.get("title") or item.get("url") or "")
-        if len(title) > 54:
-            title = title[:52] + "…"
         title_lbl = tk.Label(
             mid,
             text=title,
@@ -874,6 +883,8 @@ class DouyinDownloaderApp:
             fg=TEXT_PRIMARY,
             bg=BG_WINDOW,
             anchor="w",
+            wraplength=self._px(450),
+            justify="left",
         )
         title_lbl.pack(fill="x")
 
@@ -917,7 +928,7 @@ class DouyinDownloaderApp:
 
         if status == "done" and item.get("files"):
             first_file = item["files"][0]
-            btn = tk.Label(
+            open_btn = tk.Label(
                 actions,
                 text="打开",
                 font=(FONT_FAMILY, 9),
@@ -927,8 +938,23 @@ class DouyinDownloaderApp:
                 padx=self._px(6),
                 pady=self._px(2),
             )
-            btn.pack(side="right")
-            btn.bind("<ButtonRelease-1>", lambda _e, p=first_file: _open_path(p))
+            open_btn.pack(side="right")
+            open_btn.bind("<ButtonRelease-1>", lambda _e, p=first_file: _open_path(p))
+
+            loc_btn = tk.Label(
+                actions,
+                text="位置",
+                font=(FONT_FAMILY, 9),
+                fg=TEXT_SECONDARY,
+                bg=BG_WINDOW,
+                cursor="hand2",
+                padx=self._px(6),
+                pady=self._px(2),
+            )
+            loc_btn.pack(side="right", padx=(0, self._px(4)))
+            loc_btn.bind("<ButtonRelease-1>", lambda _e, p=first_file: _reveal_in_folder(p))
+            loc_btn.bind("<Enter>", lambda _e, w=loc_btn: w.configure(fg=TEXT_PRIMARY))
+            loc_btn.bind("<Leave>", lambda _e, w=loc_btn: w.configure(fg=TEXT_SECONDARY))
         elif status == "error" and item.get("url"):
             u = item["url"]
             btn = tk.Label(
