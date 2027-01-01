@@ -30,10 +30,10 @@ jobs:
         run: gradle assembleDebug --no-daemon
 
       - name: Rename and upload APK artifact
-        run: cp android-app/app/build/outputs/apk/debug/app-debug.apk AD40.apk
+        run: cp android-app/app/build/outputs/apk/debug/app-debug.apk WD40.apk
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AD40-apk
-          path: AD40.apk
+          name: WD40-apk
+          path: WD40.apk
