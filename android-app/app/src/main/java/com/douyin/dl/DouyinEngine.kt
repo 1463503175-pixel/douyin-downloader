@@ -44,7 +44,8 @@ object DouyinEngine {
         val title: String,
         val message: String,
         val uriString: String? = null,
-        val coverPath: String? = null
+        val coverPath: String? = null,
+        val author: String = ""
     )
 
     private fun openGet(urlStr: String, range: String? = null, followRedirect: Boolean = true): HttpURLConnection {
@@ -135,14 +136,16 @@ object DouyinEngine {
         }
     }
 
+    fun stripExt(name: String): String =
+        name.replace(Regex("\\.(?:mp4|mov|mkv|webm|jpeg|jpg)$", RegexOption.IGNORE_CASE), "").trim()
+
     fun download(
         context: Context,
         shareUrl: String,
-        onProgress: (pct: Int, title: String, msg: String, coverPath: String?) -> Unit
+        onProgress: (pct: Int, title: String, msg: String, coverPath: String?, author: String) -> Unit
     ): Result {
-        val t0 = System.currentTimeMillis()
         try {
-            onProgress(0, shareUrl, "正在解析…", null)
+            onProgress(0, shareUrl, "正在解析…", null, "")
             var (finalUrl, html) = fetchTextAndFinalUrl(shareUrl)
             val mId = AWEME_ID_PATTERN.matcher(finalUrl)
             if (!mId.find()) {
@@ -167,11 +170,12 @@ object DouyinEngine {
 
             val item = items.getJSONObject(0)
             val desc = item.optString("desc", "")
+            val author = item.optJSONObject("author")?.optString("nickname", "")?.trim().orEmpty()
             val title = sanitizeName(desc, "douyin_$awemeId")
             val coverUrl = item.optJSONObject("video")?.optJSONObject("cover")?.optJSONArray("url_list")?.optString(0)
                 ?: item.optJSONArray("images")?.optJSONObject(0)?.optJSONArray("url_list")?.optString(0)
             val coverPath = saveCover(context, awemeId, coverUrl)
-            if (coverPath != null) onProgress(0, title, "准备下载…", coverPath)
+            if (coverPath != null) onProgress(0, title, "准备下载…", coverPath, author)
 
             // 图集作品
             val images = item.optJSONArray("images")
@@ -190,27 +194,26 @@ object DouyinEngine {
                         lastUri = uri
                     }
                     val pct = ((i + 1) * 100) / images.length()
-                    onProgress(pct, title, "已保存图片 $savedCount/${images.length()}", coverPath)
+                    onProgress(pct, title, "$pct% · 已存 $savedCount/${images.length()}", coverPath, author)
                 }
-                val sec = (System.currentTimeMillis() - t0) / 1000.0
                 return if (savedCount > 0) {
-                    Result(true, title, String.format("%d 张图片 · %.1fs", savedCount, sec), lastUri?.toString(), coverPath)
+                    Result(true, title, "$savedCount 张图片", lastUri?.toString(), coverPath, author)
                 } else {
-                    Result(false, title, "图集保存失败", null, coverPath)
+                    Result(false, title, "图集保存失败", null, coverPath, author)
                 }
             }
 
             // 视频作品：playwm → play，优先尝试 1080p
             val urlList = item.optJSONObject("video")?.optJSONObject("play_addr")?.optJSONArray("url_list")
             if (urlList == null || urlList.length() == 0) {
-                return Result(false, title, "未找到视频下载地址")
+                return Result(false, title, "未找到视频下载地址", null, coverPath, author)
             }
             val cleanBase = urlList.getString(0).replace("playwm", "play")
             val candidates = mutableListOf<Pair<String, String>>()
             if (cleanBase.contains("ratio=")) {
                 candidates.add("1080p" to cleanBase.replace(Regex("ratio=[^&]+"), "ratio=1080p"))
             }
-            candidates.add("默认清晰度" to cleanBase)
+            candidates.add("默认" to cleanBase)
 
             val fileName = "$title.mp4"
             val tempFile = File(context.cacheDir, "dl_$awemeId.mp4")
@@ -218,30 +221,30 @@ object DouyinEngine {
             for ((label, candUrl) in candidates) {
                 try {
                     val cdnUrl = resolveFinalUrl(candUrl)
-                    val size = downloadMultiThread(cdnUrl, tempFile, 8) { pct, done, total, spd ->
+                    val size = downloadMultiThread(cdnUrl, tempFile, 8) { pct, _, total, spd ->
                         val msg = if (total > 0) {
-                            String.format("%.1f / %.1f MB · %.2f MB/s", done / 1048576.0, total / 1048576.0, spd)
+                            String.format("%d%% · %.1f MB/s", pct, spd)
                         } else {
-                            String.format("已下载 %.1f MB", done / 1048576.0)
+                            String.format("%.1f MB/s", spd)
                         }
-                        onProgress(pct, fileName, msg, coverPath)
+                        onProgress(pct, title, msg, coverPath, author)
                     }
                     val savedUri = moveFileToDownloads(context, tempFile, fileName, "video/mp4")
                     tempFile.delete()
-                    val sec = (System.currentTimeMillis() - t0) / 1000.0
                     val mb = size / 1048576.0
                     return Result(
                         true,
-                        fileName,
-                        String.format("%s · %.1f MB · %.1fs", label, mb, sec),
+                        title,
+                        String.format("%s · %.1f MB", label, mb),
                         savedUri?.toString(),
-                        coverPath
+                        coverPath,
+                        author
                     )
                 } catch (_: Exception) {
                     tempFile.delete()
                 }
             }
-            return Result(false, fileName, "下载失败，请检查网络或重试", null, coverPath)
+            return Result(false, title, "下载失败，请检查网络或重试", null, coverPath, author)
         } catch (e: Exception) {
             return Result(false, shareUrl, e.message ?: "解析失败")
         }
@@ -365,7 +368,7 @@ object DouyinEngine {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, fileName)
                 put(MediaStore.Downloads.MIME_TYPE, mime)
-                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Douyin")
+                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/WD40")
                 put(MediaStore.Downloads.IS_PENDING, 1)
             }
             val resolver = context.contentResolver
@@ -378,7 +381,7 @@ object DouyinEngine {
             resolver.update(uri, values, null, null)
             return uri
         } else {
-            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Douyin")
+            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "WD40")
             dir.mkdirs()
             val out = File(dir, fileName)
             src.copyTo(out, overwrite = true)
